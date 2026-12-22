@@ -18,6 +18,10 @@ Built with Rust and [GPUI](https://github.com/zed-industries/zed).
 - Preserve headings, paragraphs, emphasis, links, lists, tables, quotes, and code blocks
 - Represent images as their alt text in Word exports
 - Follow the system light/dark theme or switch themes manually
+- Reopen the last folder and document, and remember the theme and text size
+- Return to recent files and folders from the title bar or welcome screen
+- Drag and drop a file or folder onto the window to open it
+- Zoom the document text from 50% to 200%
 - Run folder searches and exports in the background with cancellation and progress
 - Respect `.gitignore`, `.ignore`, hidden directories, `target`, and `node_modules`
 
@@ -95,6 +99,11 @@ Use **Open** to choose a Markdown file or **Folder** to browse a directory.
 Markdown Reader recursively scans folders for supported file types while
 skipping ignored paths and hidden directories.
 
+Without a path on the command line, the application reopens the last folder and
+document. Settings are stored in `%APPDATA%\markdown_reader\settings.json` on
+Windows. Once you pick a theme, it is kept; to follow the system theme again,
+close the application and remove the `theme` entry from that file.
+
 ### Search
 
 To search the open document:
@@ -135,6 +144,9 @@ If individual files fail, the export continues and reports the failures.
 | `Ctrl+E` | Export open document |
 | `Ctrl+Shift+E` | Export open folder |
 | `Ctrl+Shift+T` | Toggle light/dark theme |
+| `Ctrl++` | Larger document text |
+| `Ctrl+-` | Smaller document text |
+| `Ctrl+0` | Normal document text size |
 | `Ctrl+Q` | Quit |
 
 On macOS, the `Ctrl` shortcuts use `Cmd` instead.
@@ -165,6 +177,7 @@ src/
   search.rs     Document and folder search logic
   export.rs     Markdown-to-.docx conversion
   progress.rs   Shared progress and cancellation state
+  settings.rs   Settings remembered between sessions
   ui/
     mod.rs      UI actions and keyboard bindings
     reader.rs   Main application state and document loading
@@ -172,6 +185,8 @@ src/
     find.rs     In-document find bar
     folder.rs   Folder browser and folder-wide search
     export.rs   Document and folder export jobs
+    recent.rs   Recent files and folders
+    session.rs  Restoring and saving the session
     jobs.rs     Background-job progress handling
     tests.rs    Headless GPUI integration tests
 ```

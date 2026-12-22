@@ -8,14 +8,18 @@
 //! * `folder` - folder tree and folder-wide keyword search
 //! * `export` - Word export of the open document or a whole folder
 //! * `jobs` - progress reporting for background jobs
+//! * `recent` - recently opened documents and folders
 //! * `render` - drawing the window
+//! * `session` - remembering the folder, document and theme between sessions
 
 mod export;
 mod find;
 mod folder;
 mod jobs;
 mod reader;
+mod recent;
 mod render;
+mod session;
 #[cfg(test)]
 mod tests;
 
@@ -44,6 +48,12 @@ gpui_kit::actions!(
         ExportFolder,
         /// Switch between the light and dark theme.
         ToggleTheme,
+        /// Make the document text larger.
+        ZoomIn,
+        /// Make the document text smaller.
+        ZoomOut,
+        /// Return the document text to its normal size.
+        ResetZoom,
         /// Quit the application.
         Quit,
     ]
@@ -59,7 +69,7 @@ gpui_kit::actions!(
 pub fn init(cx: &mut App) {
     // Rust note: `Box<dyn Action>` stores different action types in one
     // array, like a list of objects sharing a Python base class.
-    let bindings: [(&str, Box<dyn Action>); 10] = [
+    let bindings: [(&str, Box<dyn Action>); 15] = [
         ("secondary-o", Box::new(OpenFile)),
         ("secondary-shift-o", Box::new(OpenFolder)),
         ("secondary-f", Box::new(FindInDocument)),
@@ -69,6 +79,12 @@ pub fn init(cx: &mut App) {
         ("secondary-e", Box::new(ExportDocument)),
         ("secondary-shift-e", Box::new(ExportFolder)),
         ("secondary-shift-t", Box::new(ToggleTheme)),
+        // Ctrl and the plus key, with or without Shift, and the number pad.
+        ("secondary-=", Box::new(ZoomIn)),
+        ("secondary-shift-=", Box::new(ZoomIn)),
+        ("secondary-+", Box::new(ZoomIn)),
+        ("secondary--", Box::new(ZoomOut)),
+        ("secondary-0", Box::new(ResetZoom)),
         ("secondary-q", Box::new(Quit)),
     ];
     // `load` (unlike `KeyBinding::new`) resolves `secondary` for the host OS

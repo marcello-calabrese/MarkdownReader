@@ -1,13 +1,13 @@
 //! Drawing the window: title bar, sidebar, document pane and status bar.
 
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::text::TextView;
+use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, TitleBar, h_flex, h_resizable,
     resizable_panel, v_flex,
 };
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Role, Window, div, px};
+use gpui_kit::{AnyElement, ExternalPaths, Role, StyleRefinement, Window, div, px};
 
 use super::reader::ReaderView;
 use super::{ExportDocument, ExportFolder, FindInDocument, OpenFile, OpenFolder, ToggleTheme};
@@ -16,6 +16,8 @@ use super::{ExportDocument, ExportFolder, FindInDocument, OpenFile, OpenFolder, 
 const READING_WIDTH: f32 = 880.;
 /// Initial sidebar width.
 const SIDEBAR_WIDTH: f32 = 280.;
+/// Links the window to the hint shown while files are dragged over it.
+const DROP_GROUP: &str = "reader-drop";
 
 impl Render for ReaderView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -39,6 +41,11 @@ impl Render for ReaderView {
             .on_action(cx.listener(Self::export_document))
             .on_action(cx.listener(Self::export_folder))
             .on_action(cx.listener(Self::toggle_theme))
+            .on_action(cx.listener(Self::zoom_in))
+            .on_action(cx.listener(Self::zoom_out))
+            .on_action(cx.listener(Self::reset_zoom))
+            .group(DROP_GROUP)
+            .on_drop(cx.listener(Self::open_dropped))
             .child(self.render_title_bar(cx))
             .child(
                 div().flex_1().min_h_0().child(
@@ -53,10 +60,31 @@ impl Render for ReaderView {
                 ),
             )
             .child(self.render_status_bar(cx))
+            .child(self.render_drop_hint(cx))
     }
 }
 
 impl ReaderView {
+    /// Covers the window while files from another application are dragged over it.
+    fn render_drop_hint(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .border_2()
+            .border_color(theme.primary)
+            .bg(theme.background.opacity(0.85))
+            .text_xl()
+            .font_semibold()
+            .child("Drop a folder or Markdown file to open it")
+            // Always part of the layout, but drawn only during such a drag.
+            .invisible()
+            .group_drag_over::<ExternalPaths>(DROP_GROUP, |style| style.visible())
+    }
+
     fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let theme_icon = if theme.is_dark() {
@@ -108,6 +136,7 @@ impl ReaderView {
                                     this.open_folder(&OpenFolder, window, cx)
                                 })),
                         )
+                        .children(self.render_recent_menu(cx))
                         .child(
                             Button::new("title-export-document")
                                 .label("Export to Word")
@@ -153,6 +182,12 @@ impl ReaderView {
             .path
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let zoom = self.session.zoom().factor();
+        let text_size = theme.font_size * zoom;
+        // Code blocks have their own fixed text size; everything else in the
+        // document scales with the size inherited from the enclosing element.
+        let code_block = StyleRefinement::default().text_size(theme.mono_font_size * zoom);
+        let document_style = TextViewStyle::default().code_block(code_block);
         v_flex()
             .size_full()
             .child(
@@ -196,9 +231,15 @@ impl ReaderView {
                         .w_full()
                         .max_w(px(READING_WIDTH))
                         .px_8()
+                        .text_size(text_size)
                         // The element, not the state, decides scrolling: it
                         // copies its own flag into the state on every frame.
-                        .child(TextView::new(&self.viewer).scrollable(true).size_full()),
+                        .child(
+                            TextView::new(&self.viewer)
+                                .style(document_style)
+                                .scrollable(true)
+                                .size_full(),
+                        ),
                 ),
             )
             .into_any_element()
@@ -259,6 +300,7 @@ impl ReaderView {
                             })),
                     ),
             )
+            .children(self.render_welcome_recent(cx))
             .child(
                 v_flex()
                     .gap_1()

@@ -5,15 +5,18 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::base::Root;
+use gpui_kit::component::ActiveTheme;
 use gpui_kit::prelude::*;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Entity, Pixels, SharedString, TestAppContext, UniformListScrollHandle, VisualTestContext, px,
-    size,
+    Entity, ExternalPaths, FileDropEvent, Pixels, SharedString, TestAppContext,
+    UniformListScrollHandle, VisualTestContext, point, px, size,
 };
+use markdown_reader::fs::OsFileSystem;
+use markdown_reader::settings::{Settings, ThemeChoice};
 
 use super::reader::picked_path;
-use super::{FindInDocument, FindInFolder, ReaderView};
+use super::{FindInDocument, FindInFolder, ReaderView, ToggleTheme};
 
 /// Height of the test window.
 const WINDOW_HEIGHT: f32 = 700.;
@@ -21,13 +24,21 @@ const WINDOW_HEIGHT: f32 = 700.;
 /// Open a reader view in a 1000x700 test window, inside the same `Root`
 /// (notifications, dialogs) that `gpui_kit::open_window` adds in the app.
 fn open_reader(cx: &mut TestAppContext) -> (Entity<ReaderView>, &mut VisualTestContext) {
+    open_reader_with_settings(None, cx)
+}
+
+/// Like [`open_reader`], remembering the session in `settings_path`.
+fn open_reader_with_settings(
+    settings_path: Option<PathBuf>,
+    cx: &mut TestAppContext,
+) -> (Entity<ReaderView>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         super::init(cx);
     });
     let mut reader = None;
     let (_root, cx) = cx.add_window_view(|window, cx| {
-        let view = cx.new(|cx| ReaderView::new(None, window, cx));
+        let view = cx.new(|cx| ReaderView::new(None, settings_path, window, cx));
         reader = Some(view.clone());
         Root::new(view, window, cx)
     });
@@ -297,4 +308,277 @@ fn open_folder_button_lists_nested_markdown_files(cx: &mut TestAppContext) {
         files,
         vec![root.join("docs/guide/intro.MD"), root.join("readme.md")]
     );
+}
+
+#[gpui_kit::test]
+fn the_last_session_is_restored(cx: &mut TestAppContext) {
+    // Arrange
+    let dir = tempfile::tempdir().expect("temp dir");
+    let folder = dir.path().join("notes");
+    let document = folder.join("a.md");
+    std::fs::create_dir_all(&folder).expect("mkdir");
+    std::fs::write(&document, "# A").expect("write");
+    let settings_path = dir.path().join("settings.json");
+    Settings {
+        theme: Some(ThemeChoice::Dark),
+        last_folder: Some(folder.clone()),
+        last_document: Some(document.clone()),
+        ..Settings::default()
+    }
+    .save(&OsFileSystem, &settings_path)
+    .expect("save settings");
+
+    // Act
+    let (view, cx) = open_reader_with_settings(Some(settings_path), cx);
+    render(cx);
+
+    // Assert
+    cx.update(|_, cx| {
+        let view = view.read(cx);
+        assert_eq!(view.folder.root(), Some(folder.as_path()));
+        assert_eq!(
+            view.document.as_ref().map(|open| &open.path),
+            Some(&document)
+        );
+        assert!(cx.theme().is_dark());
+    });
+}
+
+#[gpui_kit::test]
+fn a_deleted_folder_and_document_are_not_restored(cx: &mut TestAppContext) {
+    // Arrange
+    let dir = tempfile::tempdir().expect("temp dir");
+    let settings_path = dir.path().join("settings.json");
+    Settings {
+        last_folder: Some(dir.path().join("gone")),
+        last_document: Some(dir.path().join("gone.md")),
+        ..Settings::default()
+    }
+    .save(&OsFileSystem, &settings_path)
+    .expect("save settings");
+
+    // Act
+    let (view, cx) = open_reader_with_settings(Some(settings_path), cx);
+    render(cx);
+
+    // Assert: the welcome screen, without an error message.
+    cx.update(|_, cx| {
+        let view = view.read(cx);
+        assert!(view.folder.root().is_none() && view.document.is_none());
+        assert_eq!(view.status.to_string(), "Ready");
+    });
+}
+
+#[gpui_kit::test]
+fn folder_document_and_theme_are_remembered(cx: &mut TestAppContext) {
+    // Arrange
+    let dir = tempfile::tempdir().expect("temp dir");
+    let settings_path = dir.path().join("settings.json");
+    let document = dir.path().join("a.md");
+    let (view, cx) = open_reader_with_settings(Some(settings_path.clone()), cx);
+
+    // Act
+    let is_dark = cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.show_folder(dir.path().to_path_buf(), Vec::new(), window, cx);
+            view.show_document(document.clone(), "# A".into(), None, window, cx);
+            view.toggle_theme(&ToggleTheme, window, cx);
+            cx.theme().is_dark()
+        })
+    });
+
+    // Assert
+    let saved = Settings::load(&OsFileSystem, &settings_path).expect("load settings");
+    let expected = Settings {
+        theme: Some(if is_dark {
+            ThemeChoice::Dark
+        } else {
+            ThemeChoice::Light
+        }),
+        last_folder: Some(dir.path().to_path_buf()),
+        last_document: Some(document.clone()),
+        recent_documents: vec![document],
+        recent_folders: vec![dir.path().to_path_buf()],
+        ..Settings::default()
+    };
+    assert_eq!(saved, expected);
+}
+
+#[gpui_kit::test]
+fn a_recent_document_opens_from_the_welcome_screen(cx: &mut TestAppContext) {
+    // Arrange
+    let dir = tempfile::tempdir().expect("temp dir");
+    let document = dir.path().join("a.md");
+    std::fs::write(&document, "# A").expect("write");
+    let settings_path = dir.path().join("settings.json");
+    Settings {
+        recent_documents: vec![document.clone()],
+        ..Settings::default()
+    }
+    .save(&OsFileSystem, &settings_path)
+    .expect("save settings");
+    let (view, cx) = open_reader_with_settings(Some(settings_path), cx);
+    render(cx);
+
+    // Act
+    cx.update(|window, cx| window.click(("recent-document", 0usize), cx));
+    render(cx);
+
+    // Assert
+    let opened = cx.update(|_, cx| {
+        let view = view.read(cx);
+        view.document.as_ref().map(|open| open.path.clone())
+    });
+    assert_eq!(opened, Some(document));
+}
+
+#[gpui_kit::test]
+fn a_missing_recent_document_is_reported_and_forgotten(cx: &mut TestAppContext) {
+    // Arrange
+    let dir = tempfile::tempdir().expect("temp dir");
+    let missing = dir.path().join("gone.md");
+    let settings_path = dir.path().join("settings.json");
+    Settings {
+        recent_documents: vec![missing.clone()],
+        ..Settings::default()
+    }
+    .save(&OsFileSystem, &settings_path)
+    .expect("save settings");
+    let (view, cx) = open_reader_with_settings(Some(settings_path), cx);
+
+    // Act
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| view.open_recent(missing, window, cx));
+    });
+
+    // Assert
+    cx.update(|_, cx| {
+        let view = view.read(cx);
+        assert!(view.session.recent_documents().is_empty());
+        assert!(view.status.contains("gone.md"), "status: {}", view.status);
+    });
+}
+
+/// Drag `paths` from another application and drop them on the document pane.
+fn drop_files(paths: impl IntoIterator<Item = PathBuf>, cx: &mut VisualTestContext) {
+    let position = point(px(600.), px(400.));
+    let paths = ExternalPaths(paths.into_iter().collect());
+    render(cx);
+    cx.simulate_event(FileDropEvent::Entered { position, paths });
+    render(cx);
+    cx.simulate_event(FileDropEvent::Submit { position });
+    render(cx);
+}
+
+#[gpui_kit::test]
+fn dropping_files_opens_the_first_markdown_file(cx: &mut TestAppContext) {
+    // Arrange
+    let dir = tempfile::tempdir().expect("temp dir");
+    let image = dir.path().join("photo.png");
+    let document = dir.path().join("a.md");
+    std::fs::write(&document, "# A").expect("write");
+    let (view, cx) = open_reader(cx);
+
+    // Act
+    drop_files([image, document.clone()], cx);
+
+    // Assert
+    let opened = cx.update(|_, cx| {
+        let view = view.read(cx);
+        view.document.as_ref().map(|open| open.path.clone())
+    });
+    assert_eq!(opened, Some(document));
+}
+
+#[gpui_kit::test]
+fn dropping_a_folder_opens_it(cx: &mut TestAppContext) {
+    // Arrange
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (view, cx) = open_reader(cx);
+
+    // Act
+    drop_files([dir.path().to_path_buf()], cx);
+
+    // Assert
+    cx.update(|_, cx| assert_eq!(view.read(cx).folder.root(), Some(dir.path())));
+}
+
+#[gpui_kit::test]
+fn dropping_an_unsupported_file_is_reported(cx: &mut TestAppContext) {
+    // Arrange
+    let (view, cx) = open_reader(cx);
+
+    // Act
+    drop_files([PathBuf::from("photo.png")], cx);
+
+    // Assert
+    cx.update(|_, cx| {
+        let view = view.read(cx);
+        assert!(view.document.is_none());
+        assert!(view.status.contains("Markdown"), "status: {}", view.status);
+    });
+}
+
+/// Press `key` together with Ctrl (Cmd on macOS).
+fn press_shortcut(key: &str, cx: &mut VisualTestContext) {
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    cx.simulate_keystrokes(&format!("{modifier}-{key}"));
+}
+
+#[gpui_kit::test]
+fn zoom_shortcuts_change_and_remember_the_text_size(cx: &mut TestAppContext) {
+    // Arrange
+    let dir = tempfile::tempdir().expect("temp dir");
+    let settings_path = dir.path().join("settings.json");
+    let (view, cx) = open_reader_with_settings(Some(settings_path.clone()), cx);
+    render(cx);
+
+    // Act: record the zoom after each shortcut.
+    let percents = ["=", "=", "-", "0", "-"].map(|key| {
+        press_shortcut(key, cx);
+        cx.update(|_, cx| view.read(cx).session.zoom().percent())
+    });
+
+    // Assert
+    assert_eq!(percents, [110, 120, 110, 100, 90]);
+    let saved = Settings::load(&OsFileSystem, &settings_path).expect("load settings");
+    assert_eq!(saved.zoom.percent(), 90);
+}
+
+#[gpui_kit::test]
+fn zooming_enlarges_paragraphs_and_code_blocks(cx: &mut TestAppContext) {
+    // Arrange
+    let (view, cx) = open_reader(cx);
+    let markdown = "A paragraph\n\n```\ncode\n```\n";
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.show_document(PathBuf::from("a.md"), markdown.into(), None, window, cx);
+        });
+    });
+    let block_heights = |cx: &mut VisualTestContext| {
+        render(cx);
+        render(cx);
+        cx.update(|_, cx| {
+            let list = view.read(cx).viewer.read(cx).list_state().clone();
+            [0, 1].map(|block| list.bounds_for_item(block).expect("laid out").size.height)
+        })
+    };
+    let [paragraph, code] = block_heights(cx);
+
+    // Act
+    for _ in 0..5 {
+        press_shortcut("=", cx);
+    }
+
+    // Assert
+    let [zoomed_paragraph, zoomed_code] = block_heights(cx);
+    assert!(
+        zoomed_paragraph > paragraph,
+        "{paragraph:?} -> {zoomed_paragraph:?}"
+    );
+    assert!(zoomed_code > code, "{code:?} -> {zoomed_code:?}");
 }

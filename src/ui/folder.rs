@@ -255,6 +255,7 @@ impl ReaderView {
             cx,
         );
         self.folder.files = files.into();
+        self.session.remember_folder(&root);
         self.folder.root = Some(root);
         // Re-run an active search against the new folder.
         self.schedule_folder_search(window, cx);

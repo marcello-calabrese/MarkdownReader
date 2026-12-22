@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, WindowBounds, WindowOptions, px, size};
+use markdown_reader::settings;
 use tracing_subscriber::EnvFilter;
 
 fn main() {
@@ -35,7 +36,8 @@ fn main() {
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| ui::ReaderView::new(initial_path, window, cx))
+                let settings_path = settings::default_path();
+                cx.new(|cx| ui::ReaderView::new(initial_path, settings_path, window, cx))
             })
             .detach_and_log_err(cx);
             cx.activate(true);

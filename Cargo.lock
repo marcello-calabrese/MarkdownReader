@@ -4263,9 +4263,10 @@ dependencies = [
 
 [[package]]
 name = "markdown_reader"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
+ "dirs 6.0.0",
  "docx-rs",
  "gpui-kit",
  "ignore",
@@ -4274,6 +4275,8 @@ dependencies = [
  "rayon",
  "regex-automata",
  "regex-syntax",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",

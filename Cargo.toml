@@ -1,0 +1,43 @@
+[package]
+name = "markdown_reader"
+version = "0.1.0"
+edition = "2024"
+description = "A lightweight, GPU-accelerated Markdown reader with fast keyword search and Word export"
+
+[dependencies]
+# Application-level error handling with context (`anyhow::Context`).
+anyhow = "1.0.105"
+# Writes .docx (Office Open XML) files. Default `image` feature is not needed:
+# images are exported as alt text, so it is disabled to keep the build lean.
+docx-rs = { version = "0.4.22", default-features = false }
+# GPUI (Zed's GPU UI framework) + gpui-component + icons, pinned as one matched set.
+# Pre-1.0: exact pin because minor releases may break the API.
+gpui-kit = "=1.0.0"
+# Parallel directory traversal that honors .gitignore (skips node_modules, target, ...).
+ignore = "0.4.35"
+# CommonMark/GFM parser producing an mdast tree; the same parser the viewer uses.
+markdown = "1.0.0"
+# SIMD-accelerated byte search (used to count line breaks between matches).
+memchr = "2.8.4"
+# Data parallelism for folder search and folder export.
+rayon = "1.12.0"
+# Multi-pattern, Unicode case-insensitive matching with SIMD prefilters.
+regex-automata = "0.4.19"
+# Escapes user keywords so they are matched literally.
+regex-syntax = "0.8.12"
+# Derive macros for library error types.
+thiserror = "2.0.21"
+# Structured logging.
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+
+[dev-dependencies]
+# Headless GPUI windows for UI integration tests.
+gpui-kit = { version = "=1.0.0", features = ["test-support"] }
+# Temporary directories for testing the real file-system adapter.
+tempfile = "3.27.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
